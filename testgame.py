@@ -52,6 +52,8 @@ class Tower:
         tilesize = self.tile.size
         arcade.draw_lbwh_rectangle_filled(left, bottom, *tilesize, self.color)
 
+    def __repr__(self):
+        return f'Tower(color={self.color})'
 
 class Map:
     def __init__(self, x: int, y: int):
@@ -72,6 +74,13 @@ class Map:
             return self.tiles[math.floor(x / self.tile_width)][math.floor(y / self.tile_height)]
         except IndexError:
             return None
+
+    def draw(self):
+        for x in range(self.x):
+            for y in range(self.y):
+                tile = self.tiles[x][y]
+                if tile.object:
+                    tile.object.draw()
 
 
 """MAIN"""
@@ -142,21 +151,24 @@ class TDGame(arcade.Window):
 
     def on_mouse_press(self, x, y, key, modifiers):
         if key == arcade.MOUSE_BUTTON_LEFT:
-            # print(self.chunk, arcade.color.GOLD)
-            self.shapes.append(Tower(self.chunk, arcade.color.GOLD))
-            self.keys_pressed.add(key)
+            print(self.chunk)
+            # self.shapes.append(Tower(self.chunk, arcade.color.GOLD))
+            # self.keys_pressed.add(key)
+            if not self.chunk.object:
+                self.chunk.add_object(Tower(self.chunk,arcade.color.GOLD))
+        if key == arcade.MOUSE_BUTTON_RIGHT:
+            if self.chunk.object:
+                self.chunk.object = None
 
-    # def on_mouse_press(self, x, y, key, modifiers):
-    #     if key in self.keys_pressed:
-    #         self.keys_pressed.remove(key)
 
     def on_update(self, delta_time):
         pass
 
     def on_draw(self):
         self.clear()
-        for x in self.shapes:
-            x.draw()
+        self.map.draw()
+        # for x in self.shapes:
+        #     x.draw()
         if self.chunk:
             left, bottom, _, _ = self.chunk.get_tile_bounds()
             arcade.draw_lbwh_rectangle_outline(left, bottom, *self.map.tile_size, arcade.color.BLACK)
