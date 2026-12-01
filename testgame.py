@@ -1,3 +1,5 @@
+from typing import Any
+
 import arcade
 import random
 import math
@@ -6,20 +8,26 @@ from pyglet.graphics import Batch
 
 SCREEN_WIDTH = 800
 SCREEN_HEIGHT = 800
-SCREEN_TITLE = "Ловим шарики"
-X_CHUNKS = 16
-Y_CHUNKS = 16
+SCREEN_TITLE = "TD"
+DEFAULT_TILE_COLOR = arcade.color.WHITE
 
 
 class Tile:
     def __init__(self, x, y, size):
         self.x = x
         self.y = y
-        self.lb = (x * size, y * size)
+        self.size = size
+        self.left, self.bottom = x * size[0], y * size[1]
+        self.right, self.top = (x + 1) * size[0], (y + 1) * size[1]
+        self.center = (self.right - size[0] // 2, self.top - size[1] // 2)
         self.object = None
+
+    def get_tile_bounds(self):
+        return self.left, self.bottom, self.right, self.top
 
     def add_object(self, obj):
         self.object = obj
+        obj.tile = self
 
     def update(self, delta_time):
         pass
@@ -32,37 +40,44 @@ class Tile:
 
 
 class Tower:
-    def __init__(self, tile, color):
-        self.x, self.y = tile
+    def __init__(self, tile: Tile, color):
+        self.tile = tile
         self.color = color
 
     def update(self, delta_time):
         pass
 
     def draw(self):
-        arcade.draw_lbwh_rectangle_filled(self.x, self.y, x_size, y_size, self.color)
+        left, bottom, _, _ = self.tile.get_tile_bounds()
+        tilesize = self.tile.size
+        arcade.draw_lbwh_rectangle_filled(left, bottom, *tilesize, self.color)
 
 
 class Map:
-    def __init__(self, size: int):
-        self.sizeX = size
-        self.sizeY = size
-        self.tilesize = SCREEN_WIDTH // size
+    def __init__(self, x: int, y: int):
+        self.size = (x, y)
+        self.x = x
+        self.y = y
+        self.tile_size = (SCREEN_WIDTH // x, SCREEN_HEIGHT // y)
+        self.tile_width, self.tile_height = self.tile_size
         self.tiles = []
-        for x in range(size):
+        for x1 in range(x):
             self.tiles.append([])
-            for y in range(size):
-                self.tiles[x].append([])
-                self.tiles[x][y] = Tile(x, y, self.tilesize)
+            for y1 in range(y):
+                self.tiles[x1].append([])
+                self.tiles[x1][y1] = Tile(x1, y1, self.tile_size)
 
-    def get_tile(self, x, y):
-        return self.tiles[x][y]
+    def get_tile(self, x, y) -> Tile | None:
+        try:
+            return self.tiles[math.floor(x / self.tile_width)][math.floor(y / self.tile_height)]
+        except IndexError:
+            return None
 
 
 """MAIN"""
 
 
-class CatchTheBalls(arcade.Window):
+class TDGame(arcade.Window):
     def __init__(self):
         super().__init__(SCREEN_WIDTH, SCREEN_HEIGHT, SCREEN_TITLE)
         arcade.set_background_color(arcade.color.WHITE)
@@ -71,10 +86,9 @@ class CatchTheBalls(arcade.Window):
         self.shapes = []
         self.keys_pressed = set()
         self.batch = Batch()
-        gamemap = Map(16)
+        self.map = Map(16, 16)
 
     def setup(self):
-        # Текстовые объекты создаём один раз, дальше меняем только атрибуты
         # self.current_score = arcade.Text(
         #     f"Счёт: {self.score}",
         #     10,
@@ -83,18 +97,27 @@ class CatchTheBalls(arcade.Window):
         #     20,
         #     batch=self.batch
         # )
-        self.chunk = []
+        self.chunk = Tile(0, 0, (0, 0))
+        self.xy = [0, 0]
         self.current_chunk = arcade.Text(
             f"Чанк: {self.chunk}",
-            SCREEN_WIDTH - 180,
+            SCREEN_WIDTH - 800,
             SCREEN_HEIGHT - 60,
+            arcade.color.BLACK,
+            20,
+            batch=self.batch
+        )
+        self.coords = arcade.Text(
+            f"Координаты: {self.xy}",
+            SCREEN_WIDTH - 800,
+            SCREEN_HEIGHT - 90,
             arcade.color.BLACK,
             20,
             batch=self.batch
         )
         self.current_time = arcade.Text(
             f"Время: {self.game_time}",
-            SCREEN_WIDTH - 150,
+            SCREEN_WIDTH - 800,
             SCREEN_HEIGHT - 30,
             arcade.color.BLACK,
             20,
@@ -104,8 +127,10 @@ class CatchTheBalls(arcade.Window):
         self.game_timer = arcade.schedule(self.update_game_time, 0.1)
 
     def on_mouse_motion(self, x, y, dx, dy):
-        chunk = [math.floor(x / x_size), math.floor(y / y_size)]
-        self.chunk = [x * x_size for x in chunk]
+        self.xy = [x, y]
+        tile = self.map.get_tile(x, y)
+        if tile:
+            self.chunk = tile
 
     def update_game_time(self, delta_time):
         """ Обновляет игровое время """
@@ -113,10 +138,11 @@ class CatchTheBalls(arcade.Window):
         # self.current_score.text = f"Счёт: {self.score}"
         self.current_time.text = f"Время: {self.game_time}"
         self.current_chunk.text = f"Чанк: {self.chunk}"
+        self.coords.text = f"Координаты: {self.xy}"
 
     def on_mouse_press(self, x, y, key, modifiers):
         if key == arcade.MOUSE_BUTTON_LEFT:
-            print(self.chunk, arcade.color.GOLD)
+            # print(self.chunk, arcade.color.GOLD)
             self.shapes.append(Tower(self.chunk, arcade.color.GOLD))
             self.keys_pressed.add(key)
 
@@ -131,8 +157,9 @@ class CatchTheBalls(arcade.Window):
         self.clear()
         for x in self.shapes:
             x.draw()
-        if len(self.chunk) == 2:
-            arcade.draw_lbwh_rectangle_outline(self.chunk[0], self.chunk[1], x_size, y_size, arcade.color.BLACK)
+        if self.chunk:
+            left, bottom, _, _ = self.chunk.get_tile_bounds()
+            arcade.draw_lbwh_rectangle_outline(left, bottom, *self.map.tile_size, arcade.color.BLACK)
         self.batch.draw()
 
     def on_close(self):
@@ -141,7 +168,7 @@ class CatchTheBalls(arcade.Window):
 
 
 def main():
-    game = CatchTheBalls()
+    game = TDGame()
     game.setup()
     arcade.run()
 
