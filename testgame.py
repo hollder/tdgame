@@ -9,7 +9,7 @@ SCREEN_HEIGHT = 800
 SCREEN_TITLE = "TD"
 DEFAULT_TILE_COLOR = arcade.color.WHITE
 
-ENEMY_BASE_SPEED = 300
+ENEMY_BASE_SPEED = 50
 
 
 class Enemy:
@@ -19,6 +19,23 @@ class Enemy:
         self.path = path
         self.speed = speed
         self.coords = path[0]
+        print(self.path)
+        self.directions = []
+        for x in range(0, len(self.path) - 1):
+            point = self.path[x]
+            nextpoint = self.path[x + 1]
+            direction = [nextpoint[0] - point[0], nextpoint[1] - point[1]]
+            for d in range(len(direction)):
+                dr = direction[d]
+                if dr > 0:
+                    direction[d] = 1
+                elif dr == 0:
+                    direction[d] = 0
+                else:
+                    direction[d] = -1
+
+            self.directions.append(direction)
+        self.path = self.path[1:]
 
 
 class TileObject:
@@ -109,28 +126,47 @@ class Map:
         return f'Map(size={self.size},map={self.tiles})'
 
     def draw(self):
-        #kletki
+        # kletki
         for x1 in range(self.x):
             for y1 in range(self.y):
                 tile = self.tiles[x1][y1]
                 if tile.tileobject:
                     tile.draw()
-        #vragi
+        # vragi
         for enemy in self.enemies:
             x, y = enemy.coords
             arcade.draw_circle_outline(x, y, 25, arcade.color.RED_DEVIL)
 
-    def update(self,delta_time):
-        print(self.enemies)
+    def update(self, delta_time):
         for enemy in self.enemies:
+            changedir = False
             x, y = enemy.coords
             # от 0 до 1 точки по прямой линии
-            start, goal = enemy.path
-            if x >= goal[0]:
-                self.enemies.remove(enemy)
-            else:
-                x += delta_time * enemy.speed
-                enemy.coords = (x, y)
+            next_point = enemy.path[0]
+            next_dir = enemy.directions[0]
+            match next_dir:
+                case [1, 0]:
+                    if x >= next_point[0]:
+                        changedir = True
+                case [-1, 0]:
+                    if x <= next_point[0]:
+                        changedir = True
+                case [0, 1]:
+                    if y >= next_point[1]:
+                        changedir = True
+                case [0, -1]:
+                    if y <= next_point[1]:
+                        changedir = True
+
+            if changedir:
+                if len(enemy.path) == 1:
+                    self.enemies.remove(enemy)
+                enemy.path = enemy.path[1:]
+                enemy.directions = enemy.directions[1:]
+
+            x += round(delta_time * enemy.speed * next_dir[0],1)
+            y += round(delta_time * enemy.speed * next_dir[1],1)
+            enemy.coords = (x, y)
 
 
 """MAIN"""
@@ -151,7 +187,7 @@ class TDGame(arcade.Window):
         self.chunk = Tile(0, 0, (0, 0))
         self.xy = [0, 0]
         # self.attack = False
-        self.path = [(25, 375), (775, 375)]
+        self.path = [(25, 375), (175, 375), (175, 475), (575, 475), (575, 375), (775, 375)]
         self.current_chunk = arcade.Text(
             f"Чанк: {self.chunk}",
             SCREEN_WIDTH - 800,
@@ -251,19 +287,19 @@ class TDGame(arcade.Window):
         if symbol == arcade.key.R:
             self.map = Map(16, 16)
         if symbol == arcade.key.F:
-            self.map.enemies.append(Enemy(ENEMY_BASE_SPEED,self.path))
+            self.map.enemies.append(Enemy(ENEMY_BASE_SPEED, self.path))
 
     def on_update(self, delta_time):
         self.map.update(delta_time)
 
     def on_draw(self):
-        #first
+        # first
         self.clear()
         self.map.draw()
         if self.chunk:
             left, bottom, _, _ = self.chunk.get_tile_bounds()
             arcade.draw_lbwh_rectangle_outline(left, bottom, *self.map.tile_size, arcade.color.BLACK)
-        #last
+        # last
         self.batch.draw()
 
     def on_close(self):
