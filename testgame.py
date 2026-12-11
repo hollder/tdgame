@@ -230,9 +230,11 @@ class Map:
                     self.enemies.remove(enemy)
                 enemy.path = enemy.path[1:]
                 enemy.directions = enemy.directions[1:]
+                return
 
-            x += round(delta_time * enemy.speed * next_dir[0], 1)
-            y += round(delta_time * enemy.speed * next_dir[1], 1)
+
+            x += delta_time * enemy.speed * next_dir[0]
+            y += delta_time * enemy.speed * next_dir[1]
             enemy.coords = (x, y)
 
 
@@ -368,8 +370,9 @@ class TDGame(arcade.Window):
             self.map = Map(16, 16)
         if symbol == arcade.key.F:
             try:
+                self.map.default_path = additionalfunctions.find_path_corners(self.map)
                 self.map.enemies.append(Enemy(ENEMY_BASE_SPEED, self.map.default_path,5))
-            except IndexError:
+            except UnboundLocalError:
                 print('ОШИБКА: Карта пуста, добавьте клеток')
         if symbol == arcade.key.G:
             self.current_object_type += 1
