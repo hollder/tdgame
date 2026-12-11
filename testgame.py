@@ -1,8 +1,12 @@
 import json
+from enum import Enum
+
 import arcade
 import math
 
 from pyglet.graphics import Batch
+
+import additionalfunctions
 
 SCREEN_WIDTH = 800
 SCREEN_HEIGHT = 800
@@ -10,6 +14,8 @@ SCREEN_TITLE = "TD"
 DEFAULT_TILE_COLOR = arcade.color.WHITE
 
 ENEMY_BASE_SPEED = 50
+
+COLORS = [arcade.color.GOLD, arcade.color.BLUE, arcade.color.BLUEBERRY]
 
 
 class Enemy:
@@ -38,7 +44,25 @@ class Enemy:
         self.path = self.path[1:]
 
 
-class TileObject:
+# class TileObject:
+#     def __init__(self, color):
+#         self.color = color
+#
+#     def update(self, delta_time):
+#         pass
+#
+#     def __repr__(self):
+#         return f'Tower(color={self.color})'
+#
+#     def to_dict(self):
+#         return {"color": self.color}
+#
+#     @classmethod
+#     def from_dict(cls, data: dict):
+#         return cls(color=arcade.color.Color.from_iterable(data["color"]))
+
+
+class Floor:
     def __init__(self, color):
         self.color = color
 
@@ -46,7 +70,7 @@ class TileObject:
         pass
 
     def __repr__(self):
-        return f'Tower(color={self.color})'
+        return f'Floor(color={self.color})'
 
     def to_dict(self):
         return {"color": self.color}
@@ -56,8 +80,46 @@ class TileObject:
         return cls(color=arcade.color.Color.from_iterable(data["color"]))
 
 
+class StartTile(Floor):
+    def __repr__(self):
+        return f'StartTile(color={self.color})'
+
+
+class EndTile(Floor):
+    def __repr__(self):
+        return f'EndTile(color={self.color})'
+
+
+class Tower:
+    def __init__(self, color, range, damage):
+        self.color = color
+        self.range = range
+        self.damage = damage
+
+    def update(self, delta_time):
+        pass
+
+    def __repr__(self):
+        return f'Tower(color={self.color})'
+
+    def to_dict(self):
+        return {"color": self.color, "range": self.range, "damage": self.damage}
+
+    @classmethod
+    def from_dict(cls, data: dict):
+        return cls(color=arcade.color.Color.from_iterable(data["color"]), range=data['range'], damage=data['damage'])
+
+
+class TileObject(Enum):
+    FLOOR = 0
+    TOWER = 1
+    START = 2
+    END = 3
+    TYPES = [Floor, Tower, StartTile, EndTile]
+
+
 class Tile:
-    def __init__(self, x, y, size: tuple[int, int], tileobject: TileObject = None):
+    def __init__(self, x, y, size: tuple[int, int], tileobject: Floor | Tower = None):
         self.x = x
         self.y = y
         self.size = size
@@ -69,7 +131,7 @@ class Tile:
     def get_tile_bounds(self):
         return self.left, self.bottom, self.right, self.top
 
-    def add_object(self, tileobject: TileObject):
+    def add_object(self, tileobject: Floor | Tower):
         self.tileobject = tileobject
         tileobject.tile = self
 
@@ -87,13 +149,18 @@ class Tile:
 
     def to_dict(self):
         if self.tileobject:
-            return {'x': self.x, "y": self.y, 'object': self.tileobject.to_dict()}
+            return {'x': self.x, "y": self.y, 'object': self.tileobject.to_dict(),'objecttype': str(self.tileobject.__class__.__name__)}
         return {'x': self.x, "y": self.y, 'object': None}
 
     @classmethod
     def from_dict(cls, data: dict, size: tuple[int, int]):
         if data['object']:
-            tileobject = TileObject.from_dict(data['object'])
+            match data['objecttype']:
+                case 'Floor': tileobject = Floor.from_dict(data['object'])
+                case 'Tower': tileobject = Tower.from_dict(data['object'])
+                case 'StartTile': tileobject = StartTile.from_dict(data['object'])
+                case 'EndTile': tileobject = EndTile.from_dict(data['object'])
+                case _: print(data)
             return cls(x=data["x"], y=data['y'], size=size, tileobject=tileobject)
         return cls(x=data["x"], y=data['y'], size=size, tileobject=None)
 
@@ -106,8 +173,10 @@ class Map:
         self.tile_size = (SCREEN_WIDTH // x, SCREEN_HEIGHT // y)
         self.tile_width, self.tile_height = self.tile_size
         self.enemies = []
+        self.default_path = []
         if tiles:
             self.tiles = tiles
+            self.default_path = additionalfunctions.find_path_corners(self)
         else:
             self.tiles = []
             for x1 in range(x):
@@ -123,7 +192,10 @@ class Map:
             return None
 
     def __repr__(self):
-        return f'Map(size={self.size},map={self.tiles})'
+        try:
+            return f'Map(size={self.size},map={self.tiles})'
+        except AttributeError:
+            return f'Map(size={self.size}'
 
     def draw(self):
         # kletki
@@ -164,8 +236,8 @@ class Map:
                 enemy.path = enemy.path[1:]
                 enemy.directions = enemy.directions[1:]
 
-            x += round(delta_time * enemy.speed * next_dir[0],1)
-            y += round(delta_time * enemy.speed * next_dir[1],1)
+            x += round(delta_time * enemy.speed * next_dir[0], 1)
+            y += round(delta_time * enemy.speed * next_dir[1], 1)
             enemy.coords = (x, y)
 
 
@@ -186,8 +258,7 @@ class TDGame(arcade.Window):
         self.map = Map(16, 16)
         self.chunk = Tile(0, 0, (0, 0))
         self.xy = [0, 0]
-        # self.attack = False
-        self.path = [(25, 375), (175, 375), (175, 475), (575, 475), (575, 375), (775, 375)]
+        self.current_object_type = 0 #path
         self.current_chunk = arcade.Text(
             f"Чанк: {self.chunk}",
             SCREEN_WIDTH - 800,
@@ -208,6 +279,14 @@ class TDGame(arcade.Window):
             f"Время: {self.game_time}",
             SCREEN_WIDTH - 800,
             SCREEN_HEIGHT - 30,
+            arcade.color.BLACK,
+            20,
+            batch=self.batch
+        )
+        self.curr_item = arcade.Text(
+            f"Время: {self.game_time}",
+            SCREEN_WIDTH - 800,
+            SCREEN_HEIGHT - 120,
             arcade.color.BLACK,
             20,
             batch=self.batch
@@ -260,24 +339,29 @@ class TDGame(arcade.Window):
         self.game_time = round(self.game_time + 0.1, 1)
         # self.current_score.text = f"Счёт: {self.score}"
         self.current_time.text = f"Время: {self.game_time}"
+        self.curr_item.text = f"Предмет: {TileObject.TYPES.value[self.current_object_type].__name__}"
         self.current_chunk.text = f"Чанк: {self.chunk}"
         self.coords.text = f"Координаты: {self.xy}"
 
     def on_mouse_press(self, x, y, key, modifiers):
-        print(key)
         if key == arcade.MOUSE_BUTTON_LEFT:
-            print(self.chunk)
-            # self.shapes.append(Tower(self.chunk, arcade.color.GOLD))
-            # self.keys_pressed.add(key)
             if not self.chunk.tileobject:
-                self.chunk.add_object(TileObject(arcade.color.GOLD))
+                match self.current_object_type:
+                    case TileObject.FLOOR.value:
+                        self.chunk.add_object(Floor(arcade.color.BLUEBERRY))
+                    case TileObject.START.value:
+                        self.chunk.add_object(StartTile(arcade.color.GREEN))
+                    case TileObject.END.value:
+                        self.chunk.add_object(EndTile(arcade.color.RED))
+                    case TileObject.TOWER.value:
+                        self.chunk.add_object(Tower(arcade.color.GOLD, 30, 5))
         if key == arcade.MOUSE_BUTTON_RIGHT:
             if self.chunk.tileobject:
                 self.chunk.tileobject = None
         if key == 16:
             print(self.chunk.center)
         if key == 8:
-            self.attack = not self.attack
+            additionalfunctions.simplify_map(self.map)
 
     def on_key_press(self, symbol: int, modifiers: int):
         if symbol == arcade.key.S:
@@ -287,7 +371,15 @@ class TDGame(arcade.Window):
         if symbol == arcade.key.R:
             self.map = Map(16, 16)
         if symbol == arcade.key.F:
-            self.map.enemies.append(Enemy(ENEMY_BASE_SPEED, self.path))
+            try:
+                self.map.enemies.append(Enemy(ENEMY_BASE_SPEED, self.map.default_path))
+            except IndexError:
+                print('ОШИБКА: Карта пуста, добавьте клеток')
+        if symbol == arcade.key.G:
+            self.current_object_type += 1
+            if self.current_object_type >= len(TileObject.TYPES.value):
+                self.current_object_type = 0
+            print(TileObject.TYPES.value[self.current_object_type])
 
     def on_update(self, delta_time):
         self.map.update(delta_time)
