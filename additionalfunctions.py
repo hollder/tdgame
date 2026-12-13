@@ -1,9 +1,9 @@
 from collections import deque
 
-from testgame import Map
+from testgame import Map,Floor,StartTile,EndTile
 
 
-def find_path_corners(map:Map):
+def find_path_corners(map: Map):
     grid = [
         [0 if tile.tileobject else 1 for tile in row]
         for row in map.tiles
@@ -12,9 +12,9 @@ def find_path_corners(map:Map):
         for yt in range(len(map.tiles[xt])):
             tile = map.tiles[xt][yt]
             if tile.tileobject.__class__.__name__ == 'StartTile':
-                start = (xt,yt)
+                start = (xt, yt)
             elif tile.tileobject.__class__.__name__ == 'EndTile':
-                end = (xt,yt)
+                end = (xt, yt)
     rows, cols = len(grid), len(grid[0])
 
     # Направления движения: вверх, вниз, влево, вправо
@@ -58,7 +58,7 @@ def find_path_corners(map:Map):
         return []
 
     # 3. Ищем углы (точки, где меняется вектор движения)
-    start = (start[0]*map.tile_size[0]+25,start[1]*map.tile_size[1]+25)
+    start = (start[0] * map.tile_size[0] + 25, start[1] * map.tile_size[1] + 25)
     corners = [start]
     for i in range(1, len(path) - 1):
         prev_r, prev_c = path[i - 1]
@@ -72,10 +72,8 @@ def find_path_corners(map:Map):
         # Если направление изменилось — это угол
         if dir_in != dir_out:
             kletka = path[i]
-            corner = (kletka[0]*map.tile_size[0]+25,kletka[1]*map.tile_size[1]+25)
+            corner = (kletka[0] * map.tile_size[0] + 25, kletka[1] * map.tile_size[1] + 25)
             corners.append(corner)
-    end = (end[0]*map.tile_size[0]+25,end[1]*map.tile_size[1]+25)
+    end = (end[0] * map.tile_size[0] + 25, end[1] * map.tile_size[1] + 25)
     corners.append(end)
     return corners
-
-

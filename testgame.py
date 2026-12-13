@@ -19,8 +19,9 @@ ENEMY_RADIUS = 25
 
 COLORS = [arcade.color.GOLD, arcade.color.BLUE, arcade.color.BLUEBERRY]
 
-BASIC_RADIUS = 250
+BASIC_RADIUS = 100
 
+BASE_DPS = 1
 
 class Enemy:
     def __init__(self, speed: float, path, health: float):
@@ -29,7 +30,6 @@ class Enemy:
         self.coords = path[0]
         self.health = health
         self.maxhealth = health
-        print(self.path)
         self.directions = []
         for x in range(0, len(self.path) - 1):
             point = self.path[x]
@@ -81,6 +81,7 @@ class Tower:
         self.color = color
         self.range = range
         self.damage = damage
+        self.total_damage = 0
 
     def update(self, delta_time):
         pass
@@ -130,8 +131,8 @@ class Tile:
         tileobject = self.tileobject
         arcade.draw_lbwh_rectangle_filled(left, bottom, *tilesize, tileobject.color)
         if tileobject.__class__.__name__ == 'Tower':
-            arcade.draw_ellipse_filled(self.center[0], self.center[1], self.tileobject.range, self.tileobject.range,
-                                       (119, 118, 150, 100))
+            arcade.draw_circle_outline(self.center[0], self.center[1], self.tileobject.range,
+                                        (119, 118, 150, 100))
 
     def __repr__(self):
         return f'Tile({self.x},{self.y},obj:{self.tileobject})'
@@ -155,7 +156,7 @@ class Tile:
                 case 'EndTile':
                     tileobject = EndTile.from_dict(data['object'])
                 case _:
-                    print(data)
+                    pass
             return cls(x=data["x"], y=data['y'], size=size, tileobject=tileobject)
         return cls(x=data["x"], y=data['y'], size=size, tileobject=None)
 
@@ -186,6 +187,15 @@ class Map:
         except IndexError:
             return None
 
+    def tile_object_flat_list(self):
+        tiles_w_objects = []
+        for x in range(self.x):
+            for y in range(self.y):
+                tile = self.tiles[x][y]
+                if tile.tileobject:
+                    tiles_w_objects.append(tile)
+        return tiles_w_objects
+
     def __repr__(self):
         try:
             return f'Map(size={self.size},map={self.tiles})'
@@ -194,18 +204,18 @@ class Map:
 
     def draw(self):
         # kletki
-        for x1 in range(self.x):
-            for y1 in range(self.y):
-                tile = self.tiles[x1][y1]
-                if tile.tileobject:
-                    tile.draw()
+        for obj in self.tile_object_flat_list():
+            obj.draw()
         # vragi
         for enemy in self.enemies:
             x, y = enemy.coords
             arcade.draw_circle_outline(x, y, ENEMY_RADIUS, arcade.color.RED_DEVIL)
-            arcade.draw_text(f'{enemy.health}/{enemy.maxhealth}',x-ENEMY_RADIUS,y+ENEMY_RADIUS)
+            arcade.draw_text(f'{enemy.health:.1f}/{enemy.maxhealth:.1f}', x - ENEMY_RADIUS, y + ENEMY_RADIUS,
+                             arcade.color.BLACK)
 
     def update(self, delta_time):
+        already_damaged = []
+        # ENEMIES
         for enemy in self.enemies:
             changedir = False
             x, y = enemy.coords
@@ -232,10 +242,28 @@ class Map:
                 enemy.directions = enemy.directions[1:]
                 return
 
-
             x += delta_time * enemy.speed * next_dir[0]
             y += delta_time * enemy.speed * next_dir[1]
             enemy.coords = (x, y)
+            # проверка на нанесение урона
+
+            tile_objects = [obj for obj in self.tile_object_flat_list() if type(obj.tileobject) == Tower]
+
+            for obj in tile_objects:
+                if not obj in already_damaged:
+                    xc,yc = obj.center
+                    x,y = enemy.coords
+                    r = BASIC_RADIUS
+                    is_colliding = ((x - xc) ** 2 + (y - yc) ** 2) <= (r+ENEMY_RADIUS) ** 2
+                    if is_colliding:
+                        dmg = BASE_DPS*delta_time
+                        enemy.health -= dmg
+                        obj.tileobject.total_damage += dmg
+                        already_damaged.append(obj)
+
+            if enemy.health <= 0:
+                self.enemies.remove(enemy)
+        # OSTALNOE
 
 
 """MAIN"""
@@ -248,6 +276,7 @@ class TDGame(arcade.Window):
 
     def setup(self):
         self.score = 0
+        self.money = 200
         self.game_time = 0
         self.shapes = []
         self.keys_pressed = set()
@@ -255,7 +284,9 @@ class TDGame(arcade.Window):
         self.map = Map(16, 16)
         self.chunk = Tile(0, 0, (0, 0))
         self.xy = [0, 0]
-        self.current_object_type = 0  # path
+        self.current_object_type = 0
+        self.edit_mode = False
+        self.debug_info = True
         self.current_chunk = arcade.Text(
             f"Чанк: {self.chunk}",
             SCREEN_WIDTH - 800,
@@ -284,6 +315,22 @@ class TDGame(arcade.Window):
             f"Время: {self.game_time}",
             SCREEN_WIDTH - 800,
             SCREEN_HEIGHT - 120,
+            arcade.color.BLACK,
+            20,
+            batch=self.batch
+        )
+        self.editm_text = arcade.Text(
+            f"Режим изменения: {self.edit_mode}",
+            SCREEN_WIDTH - 800,
+            SCREEN_HEIGHT - 150,
+            arcade.color.BLACK,
+            20,
+            batch=self.batch
+        )
+        self.money_text = arcade.Text(
+            f"Деньги: {self.money}",
+            SCREEN_WIDTH - 200,
+            SCREEN_HEIGHT - 30,
             arcade.color.BLACK,
             20,
             batch=self.batch
@@ -335,28 +382,40 @@ class TDGame(arcade.Window):
         """ Обновляет игровое время """
         self.game_time = round(self.game_time + 0.1, 1)
         # self.current_score.text = f"Счёт: {self.score}"
+
         self.current_time.text = f"Время: {self.game_time}"
-        self.curr_item.text = f"Предмет: {TileObject.TYPES.value[self.current_object_type].__name__}"
-        self.current_chunk.text = f"Чанк: {self.chunk}"
-        self.coords.text = f"Координаты: {self.xy}"
+        if self.debug_info:
+            self.curr_item.text = f"Предмет: {TileObject.TYPES.value[self.current_object_type].__name__}"
+            self.current_chunk.text = f"Чанк: {self.chunk}"
+            self.coords.text = f"Координаты: {self.xy}"
+            self.editm_text.text = f"Режим изменения: {self.edit_mode}"
+        else:
+            self.curr_item.text = ""
+            self.current_chunk.text = ""
+            self.coords.text = ""
+            self.editm_text.text = ""
+
+        self.money_text.text = f"Деньги: {self.money}"
 
     def on_mouse_press(self, x, y, key, modifiers):
         if key == arcade.MOUSE_BUTTON_LEFT:
             if not self.chunk.tileobject:
-                match self.current_object_type:
-                    case TileObject.FLOOR.value:
-                        self.chunk.add_object(Floor(arcade.color.BLUEBERRY))
-                    case TileObject.START.value:
-                        self.chunk.add_object(StartTile(arcade.color.GREEN))
-                    case TileObject.END.value:
-                        self.chunk.add_object(EndTile(arcade.color.RED))
-                    case TileObject.TOWER.value:
-                        self.chunk.add_object(Tower(arcade.color.GOLD, BASIC_RADIUS, 5))
+                if self.edit_mode:
+                    match self.current_object_type:
+                        case TileObject.FLOOR.value:
+                            self.chunk.add_object(Floor(arcade.color.BLUEBERRY))
+                        case TileObject.START.value:
+                            self.chunk.add_object(StartTile(arcade.color.GREEN))
+                        case TileObject.END.value:
+                            self.chunk.add_object(EndTile(arcade.color.RED))
+                else:
+                    self.chunk.add_object(Tower(arcade.color.GOLD, BASIC_RADIUS, 5))
         if key == arcade.MOUSE_BUTTON_RIGHT:
             if self.chunk.tileobject:
                 self.chunk.tileobject = None
         if key == 16:
-            print(self.chunk.center)
+            # print(self.chunk.center)
+            self.edit_mode = not self.edit_mode
         if key == 8:
             pass
             # additionalfunctions.simplify_map(self.map)
@@ -370,15 +429,15 @@ class TDGame(arcade.Window):
             self.map = Map(16, 16)
         if symbol == arcade.key.F:
             try:
-                self.map.default_path = additionalfunctions.find_path_corners(self.map)
-                self.map.enemies.append(Enemy(ENEMY_BASE_SPEED, self.map.default_path,5))
+                self.map.enemies.append(Enemy(ENEMY_BASE_SPEED, self.map.default_path, 5))
             except UnboundLocalError:
                 print('ОШИБКА: Карта пуста, добавьте клеток')
         if symbol == arcade.key.G:
             self.current_object_type += 1
             if self.current_object_type >= len(TileObject.TYPES.value):
                 self.current_object_type = 0
-            print(TileObject.TYPES.value[self.current_object_type])
+        if symbol == arcade.key.F3:
+            self.debug_info = not self.debug_info
 
     def on_update(self, delta_time):
         self.map.update(delta_time)
