@@ -22,6 +22,11 @@ COLORS = [arcade.color.GOLD, arcade.color.BLUE, arcade.color.BLUEBERRY]
 BASIC_RADIUS = 100
 
 BASE_DPS = 1
+BASE_REWARD = 20
+BASE_COST = 100
+BASE_MONEY = 500
+BASE_HP = 100
+
 
 class Enemy:
     def __init__(self, speed: float, path, health: float):
@@ -132,7 +137,7 @@ class Tile:
         arcade.draw_lbwh_rectangle_filled(left, bottom, *tilesize, tileobject.color)
         if tileobject.__class__.__name__ == 'Tower':
             arcade.draw_circle_outline(self.center[0], self.center[1], self.tileobject.range,
-                                        (119, 118, 150, 100))
+                                       (119, 118, 150, 100))
 
     def __repr__(self):
         return f'Tile({self.x},{self.y},obj:{self.tileobject})'
@@ -162,7 +167,8 @@ class Tile:
 
 
 class Map:
-    def __init__(self, x: int, y: int, tiles: list = None):
+    def __init__(self, game, x: int, y: int, tiles: list = None):
+        self.game = game
         self.size = (x, y)
         self.x = x
         self.y = y
@@ -251,17 +257,18 @@ class Map:
 
             for obj in tile_objects:
                 if not obj in already_damaged:
-                    xc,yc = obj.center
-                    x,y = enemy.coords
+                    xc, yc = obj.center
+                    x, y = enemy.coords
                     r = BASIC_RADIUS
-                    is_colliding = ((x - xc) ** 2 + (y - yc) ** 2) <= (r+ENEMY_RADIUS) ** 2
+                    is_colliding = ((x - xc) ** 2 + (y - yc) ** 2) <= (r + ENEMY_RADIUS) ** 2
                     if is_colliding:
-                        dmg = BASE_DPS*delta_time
+                        dmg = BASE_DPS * delta_time
                         enemy.health -= dmg
                         obj.tileobject.total_damage += dmg
                         already_damaged.append(obj)
 
             if enemy.health <= 0:
+                self.game.money += BASE_REWARD
                 self.enemies.remove(enemy)
         # OSTALNOE
 
@@ -276,17 +283,17 @@ class TDGame(arcade.Window):
 
     def setup(self):
         self.score = 0
-        self.money = 200
+        self.money = BASE_MONEY
         self.game_time = 0
         self.shapes = []
         self.keys_pressed = set()
         self.batch = Batch()
-        self.map = Map(16, 16)
+        self.map = Map(self,16, 16)
         self.chunk = Tile(0, 0, (0, 0))
         self.xy = [0, 0]
         self.current_object_type = 0
         self.edit_mode = False
-        self.debug_info = True
+        self.debug_info = False
         self.current_chunk = arcade.Text(
             f"Чанк: {self.chunk}",
             SCREEN_WIDTH - 800,
@@ -367,7 +374,7 @@ class TDGame(arcade.Window):
                 tiles.append([])
             tiles[x1].append([])
             tiles[x1][y1] = Tile.from_dict(tile, tiles_size)
-        gamemap = Map(x, y, tiles)
+        gamemap = Map(self,x, y, tiles)
         self.map = gamemap
 
     """osnovnie"""
@@ -409,9 +416,12 @@ class TDGame(arcade.Window):
                         case TileObject.END.value:
                             self.chunk.add_object(EndTile(arcade.color.RED))
                 else:
-                    self.chunk.add_object(Tower(arcade.color.GOLD, BASIC_RADIUS, 5))
+                    if self.money - BASE_COST >= 0:
+                        self.chunk.add_object(Tower(arcade.color.GOLD, BASIC_RADIUS, 5))
+                        self.money -= BASE_COST
         if key == arcade.MOUSE_BUTTON_RIGHT:
             if self.chunk.tileobject:
+                self.money += 100
                 self.chunk.tileobject = None
         if key == 16:
             # print(self.chunk.center)
